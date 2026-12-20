@@ -92,3 +92,11 @@ def test_no_customer_emails_end_up_on_the_page(tmp_path):
     page = build_page(tmp_path, bronze)
     assert "@example.com" not in page
     assert "@" not in page.split("<body>")[1]
+
+
+def test_source_name_reads_well(tmp_path):
+    db = silver.connect(":memory:")
+    silver.load(db, {"customers": [], "subscriptions": [], "charges": [], "refunds": []})
+    gold.build(db)
+    html_report.write_html(db, [], tmp_path / "r.html", "all")
+    assert "Built from Stripe and Shopify data" in (tmp_path / "r.html").read_text(encoding="utf-8")

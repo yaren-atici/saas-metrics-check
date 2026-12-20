@@ -63,6 +63,8 @@ td.num, th.num { text-align: right; }
 .empty { color: var(--muted); padding: 16px; margin: 0; }
 """
 
+SOURCES = {"all": "Stripe and Shopify", "stripe": "Stripe", "shopify": "Shopify", "sample": "sample"}
+
 NUMERIC = {"gross", "refunded", "net", "orders", "aov", "mrr", "churned", "churn_rate",
            "active_start", "active_end", "rows"}
 MONEY = {"gross", "refunded", "net", "aov", "mrr"}
@@ -150,7 +152,7 @@ def write_html(db, results, path, source):
 <nav aria-label="Report sections"><ul><li>saas-metrics-check</li>{nav}</ul></nav>
 <main id="main">
 <h1>Metrics report</h1>
-<p class="meta">Built from {esc(source)} data on {esc(made)}. All months are UTC.</p>
+<p class="meta">Built from {esc(SOURCES.get(source, source))} data on {esc(made)}. All months are UTC.</p>
 <p class="summary">{counts["fail"]} checks failed, {counts["warn"]} need a look and {counts["pass"]} passed.</p>
 {body}
 </main>

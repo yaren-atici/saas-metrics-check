@@ -124,3 +124,7 @@ The tests were also checked by breaking the pipeline on purpose (counting uncapt
 - Shopify months are UTC. Shopify's own reports use the shop's time zone, so orders close to midnight can land in a different month there.
 - Every run pulls the full history again. That is fine for test accounts but slow for an account with a lot of payments.
 - The zero decimal currency list follows Stripe's documentation as of December 2026. UGX and ISK are sent with two decimals and are divided by 100.
+
+## License
+
+Copyright (c) 2026 Yaren Atıcı. All rights reserved.
