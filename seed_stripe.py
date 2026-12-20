@@ -3,6 +3,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from metrics_check import web
 from metrics_check.stripe_source import API_URL, fetch_all, get_key, headers
 
 # fills an empty test sandbox with payments i know the totals of, so the pipeline can be checked against real api data
@@ -17,7 +18,7 @@ EXPECTED = [
 
 def send(request):
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with web.OPENER.open(request, timeout=30) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
         body = json.loads(err.read().decode("utf-8"))

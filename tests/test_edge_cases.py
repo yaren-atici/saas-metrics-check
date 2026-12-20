@@ -5,7 +5,7 @@ import urllib.error
 import pytest
 
 import run
-from metrics_check import checks, gold, sample_data, shopify_source, silver, stripe_source
+from metrics_check import checks, gold, sample_data, shopify_source, silver, stripe_source, web
 
 # things that would break or lie in real use, each one found while checking the project
 
@@ -105,16 +105,16 @@ def flaky_urlopen(failures, body):
 
 def test_stripe_retries_server_errors_and_network_drops(monkeypatch):
     fake, calls = flaky_urlopen([503, urllib.error.URLError("reset")], {"data": [], "has_more": False})
-    monkeypatch.setattr(stripe_source.urllib.request, "urlopen", fake)
-    monkeypatch.setattr(stripe_source.time, "sleep", lambda s: None)
+    monkeypatch.setattr(web.OPENER, "open", fake)
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
     assert stripe_source.fetch_page("sk_test_x", "charges", {}) == {"data": [], "has_more": False}
     assert len(calls) == 3
 
 
 def test_stripe_does_not_retry_a_bad_key(monkeypatch):
     fake, calls = flaky_urlopen([401], {})
-    monkeypatch.setattr(stripe_source.urllib.request, "urlopen", fake)
-    monkeypatch.setattr(stripe_source.time, "sleep", lambda s: None)
+    monkeypatch.setattr(web.OPENER, "open", fake)
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
     with pytest.raises(urllib.error.HTTPError):
         stripe_source.fetch_page("sk_test_x", "charges", {})
     assert len(calls) == 1
@@ -122,8 +122,8 @@ def test_stripe_does_not_retry_a_bad_key(monkeypatch):
 
 def test_shopify_retries_server_errors(monkeypatch):
     fake, calls = flaky_urlopen([502], {"data": {"ok": True}})
-    monkeypatch.setattr(shopify_source.urllib.request, "urlopen", fake)
-    monkeypatch.setattr(shopify_source.time, "sleep", lambda s: None)
+    monkeypatch.setattr(web.OPENER, "open", fake)
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
     assert shopify_source.graphql("shop", "token", "{ ok }") == {"data": {"ok": True}}
     assert len(calls) == 2
 
@@ -131,7 +131,7 @@ def test_shopify_retries_server_errors(monkeypatch):
 def test_shopify_waits_when_throttled(monkeypatch):
     replies = [{"errors": [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}]},
                {"data": {"ok": True}}]
-    monkeypatch.setattr(shopify_source.urllib.request, "urlopen",
+    monkeypatch.setattr(web.OPENER, "open",
                         lambda request, timeout=30: FakeResponse(json.dumps(replies.pop(0)).encode("utf-8")))
     monkeypatch.setattr(shopify_source.time, "sleep", lambda s: None)
     assert shopify_source.graphql("shop", "token", "{ ok }") == {"data": {"ok": True}}
@@ -141,7 +141,7 @@ def test_secret_is_not_in_the_error_message(monkeypatch):
     def fake(request, timeout=30):
         raise urllib.error.HTTPError(request.full_url, 400, "bad", {}, io.BytesIO(b"application_cannot_be_found"))
 
-    monkeypatch.setattr(shopify_source.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(web.OPENER, "open", fake)
     with pytest.raises(SystemExit) as stop:
         shopify_source.get_token("my-store", "client-id", "very-secret-value")
     assert "very-secret-value" not in str(stop.value)
@@ -179,7 +179,7 @@ def test_stripe_api_version_is_pinned(monkeypatch):
         seen.append(request.get_header("Stripe-version"))
         return FakeResponse(b'{"data": [], "has_more": false}')
 
-    monkeypatch.setattr(stripe_source.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(web.OPENER, "open", fake)
     stripe_source.fetch_page("sk_test_x", "charges", {})
     assert seen == [stripe_source.STRIPE_VERSION]
 

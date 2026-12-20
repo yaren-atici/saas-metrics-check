@@ -1,3 +1,4 @@
+import math
 import sqlite3
 from datetime import datetime
 
@@ -124,7 +125,10 @@ def to_unix(text):
 
 
 def shop_amount(bag):
-    return float(bag["shopMoney"]["amount"])
+    amount = float(bag["shopMoney"]["amount"])
+    if not math.isfinite(amount):
+        raise ValueError(f"amount is not a real number: {bag['shopMoney']['amount']}")
+    return amount
 
 
 def load_shopify(db, bronze):

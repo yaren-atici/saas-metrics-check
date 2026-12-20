@@ -17,6 +17,8 @@ The same Stripe account can give different revenue numbers depending on small ch
 | gold | `monthly_revenue`, `monthly_subscriptions`, `shop_monthly_sales` and the `revenue_by_source` view that puts both sources side by side |
 | dq_history | every check result from every run, with a timestamp |
 
+Every run also writes `report.md` and `report.html` to the data folder. The html page loads nothing from outside, escapes every value that came from an API, and tells the browser to block scripts, so a strange order name cannot run as code. It shows ids and order numbers, not customer emails.
+
 ## Metric definitions
 
 All months are UTC.
@@ -102,6 +104,13 @@ The tests were also checked by breaking the pipeline on purpose (counting uncapt
 - The Stripe API version is pinned to `2026-12-16.endive` and the Shopify one to `2026-10`, so field meanings do not change when the account default moves.
 - The `data` folder holds raw API responses and the SQLite database. On a real account these include customer emails, so the folder should stay out of version control.
 - Server errors (429 and 5xx) and dropped connections are retried a few times with a growing wait. A wrong key is not retried.
+- Redirects are refused. Python's urllib would otherwise send the `Authorization` header on to whatever host a redirect points at, and `tests/test_security.py` shows that happening with two local servers.
+- Paging stops with an error if an API sends the same page twice, so a broken cursor cannot loop forever.
+- A Stripe object with `livemode` set stops the run, even though only test keys are accepted.
+- Shopify amounts that are `NaN`, `Infinity` or not numbers stop the run instead of quietly spoiling every total.
+- Data in an unexpected shape stops the run with a short message instead of half loading.
+- Values in `report.md` are escaped so an order name cannot break a table or add a link, and `report.html` also has a content security policy that blocks scripts.
+- The tests scan the project for anything that looks like a key and for `eval`, `exec`, `pickle`, `subprocess` or turned off certificate checks.
 
 ## Limits
 

@@ -6,10 +6,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from metrics_check import web
+
 # token comes from the client credentials grant, it only works for dev stores in my own organization
 
 API_VERSION = "2026-10"
-RETRY_CODES = (429, 500, 502, 503, 504)
 
 
 def get_settings():
@@ -34,7 +35,7 @@ def get_token(shop, client_id, secret):
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with web.OPENER.open(request, timeout=30) as response:
             return json.loads(response.read().decode("utf-8"))["access_token"]
     except urllib.error.HTTPError as err:
         raise SystemExit(f"token request failed with {err.code}: {err.read().decode('utf-8')[:300]}")
@@ -47,19 +48,7 @@ def graphql(shop, token, query, variables=None, tries=3):
         headers={"Content-Type": "application/json", "X-Shopify-Access-Token": token},
     )
     for attempt in range(tries):
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                result = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as err:
-            if err.code in RETRY_CODES and attempt < tries - 1:
-                time.sleep(2 ** attempt)
-                continue
-            raise
-        except urllib.error.URLError:
-            if attempt < tries - 1:
-                time.sleep(2 ** attempt)
-                continue
-            raise
+        result = web.read_json(request)
         throttled = any(e.get("extensions", {}).get("code") == "THROTTLED"
                         for e in result.get("errors", []))
         if throttled and attempt < tries - 1:
@@ -96,6 +85,7 @@ def run_query(shop, token, query, variables=None):
 
 def fetch_orders(shop, token):
     orders = []
+    seen = set()
     cursor = None
     while True:
         page = run_query(shop, token, ORDERS_QUERY, {"cursor": cursor})["orders"]
@@ -103,6 +93,9 @@ def fetch_orders(shop, token):
         if not page["pageInfo"]["hasNextPage"]:
             break
         cursor = page["pageInfo"]["endCursor"]
+        if cursor is None or cursor in seen:
+            raise SystemExit("shopify sent a page cursor it already sent, stopping instead of looping")
+        seen.add(cursor)
     return orders
 
 

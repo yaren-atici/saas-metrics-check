@@ -1,8 +1,9 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from metrics_check import ai_eval, checks, gold, sample_data, shopify_source, silver, stripe_source
+from metrics_check import ai_eval, checks, gold, html_report, sample_data, shopify_source, silver, stripe_source
 
 # bronze is kept exactly as it came, so every number can be traced back to the raw json
 
@@ -14,11 +15,16 @@ def save_bronze(bronze, folder):
             json.dump(rows, f, indent=1)
 
 
+def md(value):
+    text = "" if value is None else str(value)
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return text.replace("|", "\\|").replace("\n", " ").replace("[", "\\[").replace("]", "\\]")
+
+
 def table_lines(db, sql, headers):
     lines = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
     for row in db.execute(sql):
-        cells = ["" if v is None else str(v) for v in row]
-        lines.append("| " + " | ".join(cells) + " |")
+        lines.append("| " + " | ".join(md(v) for v in row) + " |")
     return lines
 
 
@@ -27,7 +33,7 @@ def write_report(db, results, path, source):
     lines.append("| check | status | rows | detail |")
     lines.append("|---|---|---|---|")
     for r in results:
-        lines.append(f"| {r['check']} | {r['status']} | {r['rows']} | {r['detail']} |")
+        lines.append(f"| {md(r['check'])} | {md(r['status'])} | {md(r['rows'])} | {md(r['detail'])} |")
     lines += ["", "## Revenue by month", ""]
     lines += table_lines(
         db,
@@ -67,7 +73,11 @@ def run_pipeline(source, data_dir):
     save_bronze(bronze, data_dir / "bronze")
 
     db = silver.connect(data_dir / "metrics.db")
-    silver.load(db, bronze)
+    try:
+        silver.load(db, bronze)
+    except (KeyError, TypeError, ValueError, AttributeError) as err:
+        db.close()
+        raise SystemExit(f"the api sent data in a shape this code does not expect: {err!r}")
     gold.build(db)
     results = checks.run_all(db, bronze)
 
@@ -77,6 +87,7 @@ def run_pipeline(source, data_dir):
     ai_eval.save_questions(questions, data_dir / "questions.json")
 
     write_report(db, results, data_dir / "report.md", source)
+    html_report.write_html(db, results, data_dir / "report.html", source)
     db.close()
     return results
 
@@ -103,6 +114,8 @@ def score_answers(data_dir, answers_path):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description="check saas metrics against the raw data")
     parser.add_argument("--source", choices=["sample", "stripe", "shopify", "all"], default="sample")
     parser.add_argument("--data-dir", default="data")
@@ -117,7 +130,7 @@ def main():
     results = run_pipeline(args.source, data_dir)
     for r in results:
         print(f"{r['status']:5} {r['check']:24} {r['rows']:4}  {r['detail']}")
-    print(f"report written to {data_dir / 'report.md'}")
+    print(f"report written to {data_dir / 'report.md'} and {data_dir / 'report.html'}")
 
 
 if __name__ == "__main__":
