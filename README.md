@@ -4,6 +4,8 @@ A small data pipeline that checks whether SaaS metrics like revenue, MRR, churn 
 
 It pulls data from Stripe and Shopify, builds the metrics in bronze, silver and gold layers, runs data quality checks on every run and keeps the results in a history table. It also builds a set of questions with known answers, so an AI generated summary of the same data can be scored.
 
+A short write up of what I found while testing it against real Stripe and Shopify test accounts is in [docs/index.html](docs/index.html).
+
 ## Why
 
 The same Stripe account can give different revenue numbers depending on small choices. Is an authorized but uncaptured payment revenue? Does a refund lower the month of the sale or the month of the refund? Does a trial count in MRR? Is 4800 yen 48 yen? Dashboards make these choices silently. This project writes them down and checks the data against them.

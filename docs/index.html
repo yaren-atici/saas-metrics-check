@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seven ways a SaaS dashboard can show the wrong number</title>
+<meta name="description" content="What I found while rebuilding revenue, MRR and churn from real Stripe and Shopify test accounts, and how each case is caught.">
+<meta name="author" content="Yaren Atıcı">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Seven ways a SaaS dashboard can show the wrong number">
+<meta property="og:description" content="Findings from a Stripe and Shopify data pipeline, each one checked against real API data.">
+<meta property="og:image" content="https://yaren-atici.github.io/saas-metrics-check/preview.png">
+<meta property="og:url" content="https://yaren-atici.github.io/saas-metrics-check/">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<style>
+:root {
+  --bg: #f6f4ef;
+  --panel: #fbfaf7;
+  --text: #1d1d1b;
+  --muted: #5d5b55;
+  --line: #dcd7cb;
+  --accent: #1f5f8b;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+}
+h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 700; line-height: 1.25; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 16px; top: 16px; background: var(--panel); padding: 8px; }
+nav { border-bottom: 1px solid var(--line); background: var(--panel); }
+nav ul {
+  list-style: none; margin: 0 auto; padding: 16px 24px; max-width: 760px;
+  display: flex; flex-wrap: wrap; gap: 8px 24px;
+}
+nav li:first-child { font-weight: 600; margin-right: auto; }
+main { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
+h1 { font-size: 40px; margin: 0 0 16px; }
+.lead { font-size: 19px; margin: 0 0 16px; }
+.byline { color: var(--muted); margin: 0 0 48px; }
+h2 { font-size: 28px; margin: 64px 0 16px; padding-top: 32px; border-top: 1px solid var(--line); }
+h3 { font-size: 22px; margin: 48px 0 8px; }
+h3 span { color: var(--accent); margin-right: 8px; }
+p { margin: 0 0 16px; }
+.label { font-weight: 600; }
+.numbers { font-variant-numeric: tabular-nums; }
+.source { color: var(--muted); font-size: 15px; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 15px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); margin: 0 0 16px; }
+table { border-collapse: collapse; width: 100%; min-width: 520px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-size: 15px; font-weight: 600; }
+tr:last-child td { border-bottom: none; }
+td.num, th.num { text-align: right; }
+figure { margin: 24px 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
+figcaption { color: var(--muted); font-size: 15px; margin-top: 8px; }
+footer { border-top: 1px solid var(--line); margin-top: 64px; padding-top: 24px; color: var(--muted); }
+@media (max-width: 640px) {
+  h1 { font-size: 32px; }
+  nav li:first-child { width: 100%; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav aria-label="Page sections">
+  <ul>
+    <li>saas-metrics-check</li>
+    <li><a href="#findings">Findings</a></li>
+    <li><a href="#checking">How it is checked</a></li>
+    <li><a href="https://github.com/yaren-atici/saas-metrics-check">Code</a></li>
+  </ul>
+</nav>
+<main id="main">
+<h1>Seven ways a SaaS dashboard can show the wrong number</h1>
+<p class="lead">I built a small data pipeline that pulls payments from Stripe and orders from Shopify, rebuilds revenue, MRR and churn from the raw data, and checks every number. These are the cases I ran into while testing it against real Stripe and Shopify test accounts.</p>
+<p class="byline">Yaren Atıcı, December 2026</p>
+
+<h2 id="findings">Findings</h2>
+
+<h3><span>1</span>Shopify quietly drops orders older than 60 days</h3>
+<p>An app with the usual <code>read_orders</code> scope only gets orders created in the last 60 days. There is no error and no warning, the older orders are simply not in the answer. A dashboard connected this way shows a store that seems to have started two months ago.</p>
+<p><span class="label">How the pipeline handles it:</span> it reads the scopes the app actually has, and the <code>shop_history_window</code> check warns on every run when <code>read_all_orders</code> is missing.</p>
+<p class="source">Source: <a href="https://shopify.dev/docs/api/usage/access-scopes">Shopify access scopes</a></p>
+
+<h3><span>2</span>"Succeeded" Stripe payments that are not money yet</h3>
+<p>A card payment that was only authorized, or captured for less than its amount, still has the status <code>succeeded</code>. Counting every succeeded charge treats a hold on a card as income.</p>
+<p class="numbers">In my test account there was a 100.00 USD hold that was never captured and a 200.00 USD authorization that was captured for 150.00. Counting status alone gives <span class="label">1,321.00 USD</span>. The money that really came in was <span class="label">1,171.00 USD</span>.</p>
+<p><span class="label">How the pipeline handles it:</span> revenue uses <code>amount_captured</code> of captured charges only, and <code>not_fully_captured</code> lists every charge where the two differ.</p>
+<p class="source">Source: <a href="https://docs.stripe.com/api/charges/object">Stripe charge object</a></p>
+
+<h3><span>3</span>Test, pending and imported Shopify orders</h3>
+<p>A Shopify store can hold test orders, orders that are still waiting for payment, and imported orders whose processed date is months before the day they were created.</p>
+<p class="numbers">My test store had nine orders over three months. Adding up every order total gives <span class="label">1,585.13 PLN</span>. Leaving out the test order and the unpaid order gives <span class="label">1,005.13 PLN</span>. Six of the orders were imported with an earlier processed date, so grouping by created date would have put all of them in December.</p>
+<p><span class="label">How the pipeline handles it:</span> only paid, non test orders count, months follow <code>processedAt</code>, and <code>shop_test_orders</code>, <code>shop_not_paid</code> and <code>shop_backdated</code> say how many orders were affected.</p>
+<p class="source">Source: <a href="https://shopify.dev/docs/api/admin-graphql/latest/input-objects/OrderCreateOrderInput">Shopify order input</a></p>
+
+<h3><span>4</span>A refund can belong to a different month than the sale</h3>
+<p>When a customer pays in October and gets money back in November, one tool may lower October and another may lower November. Both are reasonable, but two dashboards that choose differently will never agree.</p>
+<p class="numbers">In my store a 15.00 PLN refund on an October order was made on 2 November. Counted in the refund month, October net is 159.98 and November is 134.90. Counted in the sale month, October would be 144.98 and November 149.90.</p>
+<p><span class="label">How the pipeline handles it:</span> refunds count in the month they happen, this is written in the definitions, and <code>refund_other_month</code> shows how many refunds cross a month.</p>
+
+<h3><span>5</span>The same payments, two different totals</h3>
+<p class="numbers">After the first four subscription payments, 626.00 USD in total, the Stripe dashboard showed a gross volume of <span class="label">PLN 2,601.12</span>, because it converts every payment to the account currency. A tool that keeps each payment in its own currency shows 626.00 USD for the same data.</p>
+<p><span class="label">How the pipeline handles it:</span> every currency is reported on its own and <code>mixed_currency</code> warns when there is more than one, so totals in different currencies are never added together by accident.</p>
+
+<h3><span>6</span>Currency units that look the same but are not</h3>
+<p>Stripe sends amounts in the smallest unit, so 1099 means 10.99 USD. Yen has no smaller unit, so 4800 means 4,800 JPY. Ugandan shilling and Icelandic króna are zero decimal in real life but the API still sends them with two decimals, so 500 means 5. Treating them like yen makes them a hundred times too big.</p>
+<p><span class="label">How the pipeline handles it:</span> it follows Stripe's own currency list, has a test for each of these cases, and <code>unsure_decimals</code> warns about three decimal currencies whose rule I could not confirm.</p>
+<p class="source">Source: <a href="https://docs.stripe.com/currencies">Stripe supported currencies</a></p>
+
+<h3><span>7</span>API versions change what a field means</h3>
+<p>While testing, a payment request that matched the documentation failed with a 400 error, because the newest Stripe API version no longer accepts <code>payment_method_types</code>. In API versions from March 2025 on, a partial capture also no longer shows up in <code>amount_refunded</code>. Code written against one version can give different numbers on another without failing.</p>
+<p><span class="label">How the pipeline handles it:</span> the Stripe version is pinned to <code>2026-12-16.endive</code> and the Shopify version to <code>2026-10</code>, so a change in the account default cannot change the numbers.</p>
+<p class="source">Sources: <a href="https://docs.stripe.com/changelog/endive/2026-09-30/removes-the-payment-method-types-parameter-from-payment-intents-and-setup-intents">payment method types change</a>, <a href="https://docs.stripe.com/changelog/basil/2025-03-31/remove-refund-from-partial-capture-and-payment-cancellation-flow">partial capture change</a></p>
+
+<h2 id="checking">How it is checked</h2>
+<p>A tool that checks numbers is only useful if its own numbers are right, so every metric is tested in three ways.</p>
+<p><span class="label">Counted by hand.</span> A small data set where every expected total was worked out on paper first: trials, a yearly plan, a cancellation, a partial capture, yen, a refund in the next month.</p>
+<p><span class="label">Calculated twice.</span> The SQL results on a larger generated data set are compared with a second, plain Python version of the same metrics that shares no code with it.</p>
+<p><span class="label">Broken on purpose.</span> More than sixty times I changed one rule in the code, for example counting trials in MRR or dividing yen by 100, and made sure at least one test failed every time.</p>
+<p>Then each source was checked against its real API. Two seed scripts filled a Stripe test account and a Shopify development store with payments whose totals were known in advance, and the pipeline had to find exactly those numbers.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">source</th><th scope="col">metric</th><th scope="col" class="num">expected</th><th scope="col" class="num">pipeline</th></tr></thead>
+<tbody>
+<tr><td>Stripe</td><td>gross, December, USD</td><td class="num">1,171.00</td><td class="num">1,171.00</td></tr>
+<tr><td>Stripe</td><td>refunded, December, USD</td><td class="num">150.00</td><td class="num">150.00</td></tr>
+<tr><td>Stripe</td><td>MRR, USD</td><td class="num">147.83</td><td class="num">147.83</td></tr>
+<tr><td>Shopify</td><td>net, October, PLN</td><td class="num">159.98</td><td class="num">159.98</td></tr>
+<tr><td>Shopify</td><td>net, November, PLN</td><td class="num">134.90</td><td class="num">134.90</td></tr>
+<tr><td>Shopify</td><td>net, December, PLN</td><td class="num">425.25</td><td class="num">425.25</td></tr>
+</tbody>
+</table>
+</div>
+<p>Every run also checks the raw data itself: 22 checks in total, saved in a history table, from duplicate ids and refunds that do not add up to disputed payments and cancelled orders that kept money.</p>
+
+<figure>
+<img src="report.png" alt="The report page the pipeline writes after a run, with the data quality checks and revenue by source for the Stripe and Shopify test accounts" width="1040" height="1340">
+<figcaption>The report the pipeline writes after each run, here for the two test accounts.</figcaption>
+</figure>
+
+<footer>
+<p>Code, tests and metric definitions are on <a href="https://github.com/yaren-atici/saas-metrics-check">GitHub</a>. All data on this page comes from test accounts with no real customers or money.</p>
+</footer>
+</main>
+</body>
+</html>

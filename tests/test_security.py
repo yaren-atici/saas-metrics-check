@@ -141,7 +141,7 @@ def test_markdown_cells_cannot_break_the_table_or_add_links():
 
 def project_files():
     for path in ROOT.rglob("*"):
-        if path.is_file() and path.suffix in (".py", ".md", ".toml") and "data" not in path.parts \
+        if path.is_file() and path.suffix in (".py", ".md", ".toml", ".html") and "data" not in path.parts \
                 and "__pycache__" not in path.parts and ".git" not in path.parts:
             yield path
 
